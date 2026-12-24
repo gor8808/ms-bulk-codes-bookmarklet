@@ -63,7 +63,8 @@ function getApiErrorMessage(body, fallback) {
 }
 
 async function request(auth, path, options = {}) {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const url = path.startsWith('https://') ? path : `${BASE_URL}${path}`;
+  const response = await fetch(url, {
     ...options,
     headers: {
       ...buildHeaders(auth),
@@ -155,6 +156,55 @@ async function createEmissionOrder(auth, payload) {
   };
 }
 
+async function findAssortmentRowByBarcode(auth, barcode) {
+  const path = `/entity/assortment?filter=${encodeURIComponent(`barcode=${barcode}`)}`;
+  const body = await requestWithRetry(auth, path);
+  return (body.rows && body.rows[0]) || null;
+}
+
+async function getByHref(auth, href) {
+  if (!String(href || '').startsWith(`${BASE_URL}/`)) {
+    throw new Error('Unexpected MoySklad href');
+  }
+  return requestWithRetry(auth, href);
+}
+
+async function getDemand(auth, id) {
+  return requestWithRetry(auth, `/entity/demand/${encodeURIComponent(id)}?expand=agent`);
+}
+
+async function getDefaultPriceType(auth) {
+  return requestWithRetry(auth, '/context/companysettings/pricetype/default');
+}
+
+async function getDemandPositions(auth, id) {
+  const all = [];
+  for (let offset = 0; ; offset += 1000) {
+    const body = await requestWithRetry(auth, `/entity/demand/${encodeURIComponent(id)}/positions?limit=1000&offset=${offset}`);
+    const rows = body.rows || [];
+    all.push(...rows);
+    if (rows.length < 1000) {
+      return all;
+    }
+  }
+}
+
+// No retry, for the same reason as addDemandPositions.
+async function updateDemandPosition(auth, demandId, positionId, body) {
+  return request(auth, `/entity/demand/${encodeURIComponent(demandId)}/positions/${encodeURIComponent(positionId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(body),
+  });
+}
+
+// No retry: a 5xx after MoySklad saved the rows would add them twice.
+async function addDemandPositions(auth, id, positions) {
+  return request(auth, `/entity/demand/${encodeURIComponent(id)}/positions`, {
+    method: 'POST',
+    body: JSON.stringify(positions),
+  });
+}
+
 function extractIdFromMetaHref(href) {
   if (typeof href !== 'string') {
     return '';
@@ -202,4 +252,11 @@ module.exports = {
   getEmissionOrder,
   getEmissionOrderPositions,
   extractIdFromMetaHref,
+  findAssortmentRowByBarcode,
+  getByHref,
+  getDemand,
+  getDefaultPriceType,
+  getDemandPositions,
+  updateDemandPosition,
+  addDemandPositions,
 };

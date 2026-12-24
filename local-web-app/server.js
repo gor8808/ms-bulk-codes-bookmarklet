@@ -7,7 +7,15 @@ const {
   createEmissionOrder,
   getEmissionOrder,
   getEmissionOrderPositions,
+  findAssortmentRowByBarcode,
+  getByHref,
+  getDemand,
+  getDefaultPriceType,
+  getDemandPositions,
+  updateDemandPosition,
+  addDemandPositions,
 } = require('./server/lib/ms-api');
+const { ShipmentKizService, parseDemandId } = require('./server/lib/shipment-kiz-service');
 const { readJson, sendJson } = require('./server/lib/http-utils');
 const { serveStatic } = require('./server/lib/static-server');
 const { EmissionOrderService } = require('./server/lib/emission-order-service');
@@ -35,7 +43,15 @@ function createApp(options = {}) {
     createEmissionOrder,
     getEmissionOrder,
     getEmissionOrderPositions,
+    findAssortmentRowByBarcode,
+    getByHref,
+    getDemand,
+    getDefaultPriceType,
+    getDemandPositions,
+    updateDemandPosition,
+    addDemandPositions,
   };
+  const kizRunManager = options.kizRunManager || new RunManager(new ShipmentKizService(msClient));
   const runManager = options.runManager || new RunManager(new EmissionOrderService(msClient));
   const settingsStore = options.settingsStore || new SettingsFileStore(SETTINGS_PATH);
   const browserSession = options.browserSession || new BrowserSessionService({ profileDir: path.join(__dirname, '.browser-profile') });
@@ -57,7 +73,7 @@ function createApp(options = {}) {
     repoDir: path.resolve(__dirname, '..'),
     appDir: __dirname,
     serverPid: process.pid,
-    runManagers: [runManager, printRunManager],
+    runManagers: [runManager, printRunManager, kizRunManager],
   });
 
   async function handleApi(req, res) {
@@ -248,6 +264,55 @@ function createApp(options = {}) {
     } catch (error) {
       sendJson(res, 500, { ok: false, error: normalizeError(error) });
     }
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/shipment/kiz') {
+    try {
+      const body = await readJson(req);
+      const settings = body.settings || {};
+      const hasToken = settings.authMode !== 'basic' && settings.apiToken && settings.apiToken.trim();
+      const hasBasic = settings.authMode === 'basic' && settings.login && settings.login.trim() && settings.password;
+      if (!hasToken && !hasBasic) {
+        sendJson(res, 400, { ok: false, error: 'Сначала сохраните доступ к МойСклад во вкладке «Создать заказы» → Настройки' });
+        return;
+      }
+      if (!Array.isArray(body.products) || body.products.length === 0) {
+        sendJson(res, 400, { ok: false, error: 'Нет кодов для добавления' });
+        return;
+      }
+      if (!parseDemandId(body.demandUrl)) {
+        sendJson(res, 400, { ok: false, error: 'Вставьте ссылку на отгрузку МойСклад: https://online.moysklad.ru/app/#demand/edit?id=…' });
+        return;
+      }
+
+      const runId = kizRunManager.start({
+        settings,
+        demandUrl: body.demandUrl,
+        products: body.products,
+      });
+      sendJson(res, 202, { ok: true, runId });
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: normalizeError(error) });
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && /^\/api\/shipment\/kiz\/[^/]+\/events$/.test(url.pathname)) {
+    const runId = url.pathname.split('/')[4];
+    if (!kizRunManager.get(runId)) {
+      sendJson(res, 404, { ok: false, error: 'Запуск не найден' });
+      return;
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+    });
+    res.write('\n');
+    kizRunManager.addClient(runId, res);
+    req.on('close', () => kizRunManager.removeClient(runId, res));
     return;
   }
 
