@@ -17,8 +17,8 @@
     return readJsonResponse(response);
   }
 
-  function createRunEventSource(runId, handlers) {
-    const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`);
+  function createRunEventSource(runId, handlers, basePath = '/api/runs') {
+    const source = new EventSource(`${basePath}/${encodeURIComponent(runId)}/events`);
     source.onmessage = (event) => {
       const payload = JSON.parse(event.data);
       if (payload.type === 'progress' && handlers.onProgress) {
@@ -86,6 +86,14 @@
 
     async startRun(payload) {
       return postJson('/api/runs', payload);
+    },
+
+    async startKizRun(payload) {
+      return postJson('/api/shipment/kiz', payload);
+    },
+
+    subscribeKizRun(runId, handlers) {
+      return createRunEventSource(runId, handlers, '/api/shipment/kiz');
     },
 
     async stopRun(runId) {

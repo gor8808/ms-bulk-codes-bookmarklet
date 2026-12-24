@@ -60,9 +60,13 @@
     kizFileName: document.getElementById('kizFileName'),
     kizSummary: document.getElementById('kizSummary'),
     kizFileError: document.getElementById('kizFileError'),
-    kizPreview: document.getElementById('kizPreview'),
-    kizPreviewBody: document.getElementById('kizPreviewBody'),
-    kizDownloadBtn: document.getElementById('kizDownloadBtn'),
+    kizDemandUrl: document.getElementById('kizDemandUrl'),
+    kizDemandError: document.getElementById('kizDemandError'),
+    kizAddBtn: document.getElementById('kizAddBtn'),
+    kizResult: document.getElementById('kizResult'),
+    kizProgress: document.getElementById('kizProgress'),
+    kizProgressLine: document.getElementById('kizProgressLine'),
+    kizProgressBar: document.getElementById('kizProgressBar'),
     inputView: document.getElementById('inputView'),
     printInputView: document.getElementById('printInputView'),
     printProgressView: document.getElementById('printProgressView'),
@@ -393,13 +397,11 @@
     return window.XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
   }
 
-  function renderKizResult(result) {
-    const productCount = result.products.length;
+  function renderKizFile(result) {
     const lines = [
       `Файл загружен: ${state.kizFileName}`,
       `Найдено КИЗ: ${result.totalCodes}`,
-      `Товаров (строк в CSV): ${productCount}`,
-      `Итого штук: ${result.products.reduce((sum, product) => sum + product.qty, 0)}`,
+      `Товаров: ${result.products.length}`,
     ];
     if (result.skipped.length) {
       lines.push(`Пропущено строк: ${result.skipped.length}`);
@@ -414,22 +416,13 @@
     els.kizSummary.textContent = lines.join('\n');
     els.kizSummary.classList.remove('hidden');
     els.kizSummary.classList.toggle('has-skipped', result.skipped.length > 0);
-
-    els.kizPreviewBody.innerHTML = '';
-    for (const product of result.products) {
-      const row = document.createElement('tr');
-      for (const value of [product.gtin, product.ean13, product.qty]) {
-        const cell = document.createElement('td');
-        cell.textContent = value;
-        row.appendChild(cell);
-      }
-      els.kizPreviewBody.appendChild(row);
-    }
-    els.kizPreview.classList.toggle('hidden', productCount === 0);
-    els.kizDownloadBtn.disabled = productCount === 0;
-    if (productCount === 0) {
+    if (result.products.length === 0) {
       els.kizFileError.textContent = 'В столбце «КИЗ» нет ни одного кода маркировки';
     }
+  }
+
+  function refreshKizState() {
+    els.kizAddBtn.disabled = !state.kizResult || state.kizResult.products.length === 0 || !els.kizDemandUrl.value.trim();
   }
 
   async function parseKizFile(file) {
@@ -438,8 +431,8 @@
     els.kizFileName.textContent = file ? file.name : 'Файл не выбран';
     els.kizFileError.textContent = '';
     els.kizSummary.classList.add('hidden');
-    els.kizPreview.classList.add('hidden');
-    els.kizDownloadBtn.disabled = true;
+    els.kizResult.classList.add('hidden');
+    refreshKizState();
     if (!file) {
       return;
     }
@@ -452,29 +445,94 @@
       }
 
       state.kizResult = result;
-      renderKizResult(result);
+      renderKizFile(result);
     } catch (error) {
       els.kizFileError.textContent = error && error.message
         ? `Не удалось прочитать XLSX: ${error.message}`
         : 'Не удалось прочитать XLSX';
     }
+    refreshKizState();
   }
 
-  function downloadKizCsv() {
+  function formatRub(kopecks) {
+    return typeof kopecks === 'number'
+      ? (kopecks / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : 'без цены';
+  }
+
+  function renderShipmentResult(response) {
+    const addedCodes = response.added.reduce((sum, row) => sum + row.qty, 0);
+    const merged = response.added.filter((row) => row.mergedIntoExistingRow).length;
+    const lines = [
+      `Отгрузка №${response.shipmentName}${response.counterpartyName ? `, контрагент «${response.counterpartyName}»` : ''}`,
+      `Тип цен: ${response.priceTypeName || 'не найден'}`,
+      addedCodes
+        ? `Добавлено: ${addedCodes} КИЗ — новых строк ${response.added.length - merged}${merged ? `, дополнено существующих ${merged}` : ''}`
+        : 'Новых КИЗ нет — ничего не добавлено',
+    ];
+    if (response.alreadyOnShipment) {
+      lines.push(`Уже были в отгрузке (пропущены): ${response.alreadyOnShipment} КИЗ`);
+    }
+    for (const row of response.added.filter((item) => item.price === null && !item.mergedIntoExistingRow)) {
+      lines.push(`  без цены: ${row.name} (${row.gtin})`);
+    }
+    if (response.failed.length) {
+      const failedCodes = response.failed.reduce((sum, row) => sum + row.codes, 0);
+      lines.push(`Не добавлено: ${response.failed.length} товаров, ${failedCodes} КИЗ`);
+      for (const row of response.failed) {
+        lines.push(`  ${row.name || row.gtin}: ${row.reason}`);
+      }
+    }
+    lines.push('Откройте отгрузку в МойСклад и обновите страницу, чтобы увидеть строки.');
+
+    els.kizResult.textContent = lines.join('\n');
+    els.kizResult.classList.remove('hidden');
+    els.kizResult.classList.toggle('has-skipped', response.failed.length > 0);
+  }
+
+  function updateKizProgress(event) {
+    const total = event.total || 1;
+    els.kizProgressLine.textContent = `Добавляем: ${event.current} из ${event.total}${event.name ? ` — ${event.name}` : ''}`;
+    els.kizProgressBar.style.width = `${Math.round((event.current / total) * 100)}%`;
+  }
+
+  function finishKizRun(response) {
+    els.kizProgress.classList.add('hidden');
+    setBusy(els.kizAddBtn, false);
+    refreshKizState();
+    if (response && response.ok) {
+      renderShipmentResult(response);
+    } else {
+      els.kizDemandError.textContent = (response && response.error) || 'Не удалось добавить коды в отгрузку';
+    }
+  }
+
+  async function addKizToShipment() {
     if (!state.kizResult) {
       return;
     }
 
-    const csv = window.MSKizImportCore.toCsv(state.kizResult.products);
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = window.MSKizImportCore.csvFileName(state.kizFileName);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    els.kizDemandError.textContent = '';
+    els.kizResult.classList.add('hidden');
+    setBusy(els.kizAddBtn, true, 'Добавляем…');
+    updateKizProgress({ current: 0, total: state.kizResult.products.length });
+    els.kizProgress.classList.remove('hidden');
+    try {
+      const { runId } = await window.ApiClient.startKizRun({
+        settings: state.settings,
+        demandUrl: els.kizDemandUrl.value.trim(),
+        products: state.kizResult.products.map(({ gtin, codes }) => ({ gtin, codes })),
+      });
+      window.ApiClient.subscribeKizRun(runId, {
+        onProgress: updateKizProgress,
+        onDone: finishKizRun,
+        onError: (error) => finishKizRun({ ok: false, error: error.message }),
+      });
+    } catch (error) {
+      finishKizRun({ ok: false, error: error.message });
+    }
   }
+
 
   function updateProgress(event) {
     const label = event.step === 'lookup' ? 'Поиск штрихкодов' : 'Создание документов';
@@ -831,7 +889,8 @@
       els.kizDropZone.classList.remove('drag-over');
       parseKizFile(getDroppedFile(event));
     });
-    els.kizDownloadBtn.addEventListener('click', downloadKizCsv);
+    els.kizDemandUrl.addEventListener('input', refreshKizState);
+    els.kizAddBtn.addEventListener('click', addKizToShipment);
     els.browserLoginBtn.addEventListener('click', loginBrowser);
     els.saveReportBtn.addEventListener('click', saveReportConfig);
     loadReportConfig();

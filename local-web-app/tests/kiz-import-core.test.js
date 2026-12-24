@@ -16,8 +16,8 @@ test('buildImport finds the exact КИЗ column and groups codes by GTIN from th
   assert.equal(result.error, null);
   assert.equal(result.totalCodes, 3);
   assert.deepEqual(result.products, [
-    { gtin: '04850000000001', ean13: '4850000000001', qty: 2 },
-    { gtin: '04850000000002', ean13: '4850000000002', qty: 1 },
+    { gtin: '04850000000001', ean13: '4850000000001', qty: 2, codes: ['010485000000000121' + '5AAAAAAAAAAAA', '010485000000000121' + '5BBBBBBBBBBBB'] },
+    { gtin: '04850000000002', ean13: '4850000000002', qty: 1, codes: ['010485000000000221' + '5CCCCCCCCCCCC'] },
   ]);
   assert.deepEqual(result.skipped, []);
 });
@@ -36,8 +36,8 @@ test('buildImport skips empty and malformed codes and counts duplicates once', (
   assert.equal(result.error, null);
   assert.equal(result.totalCodes, 2);
   assert.deepEqual(result.products, [
-    { gtin: '04850000000001', ean13: '4850000000001', qty: 1 },
-    { gtin: '04850000000003', ean13: '4850000000003', qty: 1 },
+    { gtin: '04850000000001', ean13: '4850000000001', qty: 1, codes: ['010485000000000121' + '5AAAAAAAAAAAA'] },
+    { gtin: '04850000000003', ean13: '4850000000003', qty: 1, codes: ['010485000000000321' + '5DDDDDDDDDDDD'] },
   ]);
   assert.deepEqual(result.skipped, [
     { rowIndex: 3, reason: 'Пустой КИЗ' },
@@ -64,18 +64,4 @@ test('buildImport reports a missing КИЗ column', () => {
 
   assert.equal(result.error, 'В файле не найден столбец «КИЗ»');
   assert.deepEqual(result.products, []);
-});
-
-test('toCsv writes a UTF-8 BOM, semicolons and the MoySklad column names', () => {
-  const csv = core.toCsv([
-    { gtin: '04850000000001', ean13: '4850000000001', qty: 2 },
-  ]);
-
-  assert.equal(csv, '﻿Штрихкод GTIN;Штрихкод EAN13;Количество\r\n04850000000001;4850000000001;2\r\n');
-});
-
-test('csvFileName keeps the picked file name and swaps the extension', () => {
-  assert.equal(core.csvFileName('rezultat-WB-GI-293273391.xlsx'), 'rezultat-WB-GI-293273391.csv');
-  assert.equal(core.csvFileName('report.v2.XLS'), 'report.v2.csv');
-  assert.equal(core.csvFileName(''), 'import.csv');
 });

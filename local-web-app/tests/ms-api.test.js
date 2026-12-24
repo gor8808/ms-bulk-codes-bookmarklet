@@ -7,6 +7,10 @@ const {
   findAssortmentByBarcode,
   createEmissionOrder,
   getEmissionOrder,
+  getDemand,
+  getDemandPositions,
+  addDemandPositions,
+  getByHref,
 } = require('../server/lib/ms-api');
 
 test('buildAuthHeader supports Bearer token and Basic login password auth', () => {
@@ -111,4 +115,28 @@ test('getEmissionOrder exposes the account id used by MoySklad print requests', 
     href: 'order-href',
     accountId: '22920a00-185d-11ec-0a80-04c00001a91c',
   });
+});
+
+test('shipment helpers read the counterparty, read existing rows and post rows without retrying', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options = {}) => {
+    calls.push({ url, method: options.method || 'GET', body: options.body });
+    if (url.includes('/positions') && options.method === 'POST') {
+      return new Response(JSON.stringify({ errors: [{ error: 'boom' }] }), { status: 500 });
+    }
+    if (url.includes('/positions')) {
+      return new Response(JSON.stringify({ rows: [{ trackingCodes: [{ cis: 'A' }, { cis: 'B' }] }, {}] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ name: '01218', agent: { name: 'WB' } }), { status: 200 });
+  });
+
+  assert.equal((await getDemand('token', 'd1')).agent.name, 'WB');
+  assert.equal(calls[0].url, 'https://api.moysklad.ru/api/remap/1.2/entity/demand/d1?expand=agent');
+  assert.equal((await getDemandPositions('token', 'd1')).length, 2);
+  await getByHref('token', 'https://api.moysklad.ru/api/remap/1.2/entity/product/p1');
+  assert.equal(calls[2].url, 'https://api.moysklad.ru/api/remap/1.2/entity/product/p1');
+
+  await assert.rejects(addDemandPositions('token', 'd1', [{ quantity: 1 }]), /boom/);
+  assert.equal(calls.filter((call) => call.method === 'POST').length, 1);
+  assert.deepEqual(JSON.parse(calls.at(-1).body), [{ quantity: 1 }]);
 });

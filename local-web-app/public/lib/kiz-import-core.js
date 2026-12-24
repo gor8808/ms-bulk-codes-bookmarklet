@@ -9,7 +9,6 @@
   const GS = '\x1d';
   // DataMatrix codes start with AI 01 + 14-digit GTIN, then AI 21 + serial.
   const KIZ_PATTERN = /^01(\d{14})21/;
-  const CSV_COLUMNS = ['Штрихкод GTIN', 'Штрихкод EAN13', 'Количество'];
 
   function normalizeHeader(value) {
     return String(value == null ? '' : value).trim().toLowerCase();
@@ -73,35 +72,21 @@
       seen.add(identity);
       totalCodes += 1;
       const gtin = match[1];
-      byGtin.set(gtin, (byGtin.get(gtin) || 0) + 1);
+      // MoySklad keeps only 01+GTIN+21+serial and rejects the crypto tail (HTTP 412).
+      byGtin.set(gtin, [...(byGtin.get(gtin) || []), identity]);
     }
 
-    const products = Array.from(byGtin, ([gtin, qty]) => ({
+    const products = Array.from(byGtin, ([gtin, codes]) => ({
       gtin,
       ean13: gtin.replace(/^0/, ''),
-      qty,
+      qty: codes.length,
+      codes,
     }));
 
     return { products, totalCodes, skipped, error: null };
   }
 
-  function toCsv(products) {
-    const lines = [CSV_COLUMNS.join(';')];
-    for (const product of products) {
-      lines.push([product.gtin, product.ean13, product.qty].join(';'));
-    }
-
-    return `﻿${lines.join('\r\n')}\r\n`;
-  }
-
-  function csvFileName(sourceName) {
-    const base = String(sourceName || '').replace(/\.[^./\\]+$/, '');
-    return `${base || 'import'}.csv`;
-  }
-
   return {
     buildImport,
-    csvFileName,
-    toCsv,
   };
 }));
