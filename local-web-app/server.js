@@ -23,7 +23,7 @@ const { RunManager } = require('./server/lib/run-manager');
 const { SettingsFileStore } = require('./server/lib/settings-file-store');
 const { BrowserSessionService } = require('./server/lib/browser-session-service');
 const { MoySkladPrintRpcClient } = require('./server/lib/ms-print-rpc-client');
-const { PrintExportService, createDefaultZipWriter } = require('./server/lib/print-export-service');
+const { PrintExportService, createDefaultZipWriter, normalizeError } = require('./server/lib/print-export-service');
 const { ReportConfigStore, ReportSender } = require('./server/lib/error-report');
 const { Updater } = require('./server/updater');
 
@@ -31,10 +31,6 @@ const PORT = Number(process.env.PORT || 5177);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SETTINGS_PATH = path.join(__dirname, '.env', 'settings.json');
 const REPORT_URL_PATH = path.join(__dirname, '.env', 'report-url.txt');
-
-function normalizeError(error) {
-  return error && error.message ? error.message : String(error);
-}
 
 function createApp(options = {}) {
   const msClient = options.msClient || {

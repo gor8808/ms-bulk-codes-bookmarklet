@@ -17,6 +17,7 @@ const SEND_TIMEOUT_MS = 8000;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const EMAIL_PATTERN = /[\w.%+-]+@[\w.-]+/g;
 const AUTH_PATTERN = /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+const COOKIE_PATTERN = /\b((?:set-)?cookie):[^\n]*/gi;
 
 // Addresses pasted from chat apps or web pages often carry zero-width or non-breaking
 // spaces that String.trim() leaves in place and that silently break DSN parsing.
@@ -58,6 +59,7 @@ function createRedactor(secrets = []) {
       result = result.split(secret).join('<secret>');
     }
     return result
+      .replace(COOKIE_PATTERN, '$1: <cookie>')
       .replace(AUTH_PATTERN, '<auth>')
       .replace(UUID_PATTERN, (match) => {
         const key = match.toLowerCase();

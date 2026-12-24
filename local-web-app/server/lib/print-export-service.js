@@ -3,8 +3,14 @@ const { buildPdfFileName, dedupeFileName } = require('./filename-builder');
 const { parseEmissionOrderUrls } = require('./print-url-parser');
 const { ZipWriter } = require('./zip-writer');
 
+// Playwright appends a "Call log:" with every request header, cookies included; that
+// text is shown to users and sent in error reports, so it is cut off here.
 function normalizeError(error) {
-  return error && error.message ? error.message : String(error);
+  const message = error && error.message ? error.message : String(error);
+  return message
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .replace(/\s*Call log:[\s\S]*$/, '')
+    .trim();
 }
 
 function logPrint(message) {
@@ -231,4 +237,5 @@ function createDefaultZipWriter(rootDir) {
 module.exports = {
   PrintExportService,
   createDefaultZipWriter,
+  normalizeError,
 };

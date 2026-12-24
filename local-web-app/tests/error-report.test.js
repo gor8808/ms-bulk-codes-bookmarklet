@@ -252,3 +252,11 @@ test('report urls pasted with invisible characters are cleaned when saved and wh
   assert.equal((await fs.readFile(file, 'utf8')), `${dsn}\n`);
   await fs.rm(dir, { recursive: true, force: true });
 });
+
+test('createRedactor removes cookie and set-cookie header values', () => {
+  const redact = createRedactor([]);
+  assert.equal(
+    redact('boom\n  - cookie: JSESSIONID=abc; moysklad.uid=1\n  - Set-Cookie: sid=zzz; Path=/'),
+    'boom\n  - cookie: <cookie>\n  - Set-Cookie: <cookie>',
+  );
+});
