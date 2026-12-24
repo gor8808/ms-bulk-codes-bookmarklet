@@ -252,3 +252,15 @@ test('PrintExportService reports run level failures and rethrows them', async ()
   assert.equal(sent[0].failures[0].stage, 'validate');
   assert.equal(sent[0].failures[0].status, 503);
 });
+
+test('error text never carries the Playwright call log, its headers or cookies', () => {
+  const { normalizeError } = require('../server/lib/print-export-service');
+  const playwrightError = new Error([
+    'apiRequestContext.post: socket hang up',
+    'Call log:',
+    '\u001b[2m  - → POST https://online.moysklad.ru/app/services/r1758/ExportImportService\u001b[22m',
+    '\u001b[2m    - cookie: moysklad.firstEntryPoint=x; JSESSIONID=secret-session\u001b[22m',
+  ].join('\n'));
+
+  assert.equal(normalizeError(playwrightError), 'apiRequestContext.post: socket hang up');
+});
